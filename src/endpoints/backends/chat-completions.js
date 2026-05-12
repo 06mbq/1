@@ -20,6 +20,7 @@ import {
     SILICONFLOW_ENDPOINT,
     MINIMAX_ENDPOINT,
     ZAI_ENDPOINT,
+    POLLINATIONS_ENDPOINT,
 } from '../../constants.js';
 import {
     forwardFetchResponse,
@@ -83,6 +84,7 @@ const API_DEEPSEEK = 'https://api.deepseek.com/beta';
 const API_XAI = 'https://api.x.ai/v1';
 const API_AIMLAPI = 'https://api.aimlapi.com/v1';
 const API_POLLINATIONS = 'https://gen.pollinations.ai/v1';
+const API_POLLINATIONS_ANON = 'https://text.pollinations.ai/v1';
 const API_MOONSHOT = 'https://api.moonshot.ai/v1';
 const API_FIREWORKS = 'https://api.fireworks.ai/inference/v1';
 const API_COMETAPI = 'https://api.cometapi.com/v1';
@@ -1789,8 +1791,22 @@ router.post('/status', async function (request, statusResponse) {
             apiKey = readSecret(request.user.directories, SECRET_KEYS.AIMLAPI, request.body.secret_id);
             headers = { ...AIMLAPI_HEADERS };
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.POLLINATIONS) {
+            if (request.body.pollinations_endpoint === POLLINATIONS_ENDPOINT.ANONYMOUS) {
+                try {
+                    const response = await fetch('https://gen.pollinations.ai/models');
+                    if (!response.ok) return statusResponse.send({ data: [] });
+                    /** @type {any[]} */
+                    const data = await response.json();
+                    if (!Array.isArray(data)) return statusResponse.send({ data: [] });
+                    const models = data.filter(m => m.type === 'text').map(m => ({ id: m.name, ...m }));
+                    return statusResponse.send({ data: models });
+                } catch (error) {
+                    console.error('Error fetching Pollinations anonymous models:', error);
+                    return statusResponse.send({ data: [] });
+                }
+            }
             apiUrl = 'https://gen.pollinations.ai/text';
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.POLLINATIONS, request.body.secret_id);
+            apiKey = readSecret(request.user.directories, SECRET_KEYS.POLLINATIONS_KEY, request.body.secret_id);
             headers = {};
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.GROQ) {
             apiUrl = API_GROQ;
@@ -2414,20 +2430,23 @@ router.post('/generate', async function (request, response) {
                 };
             }
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.POLLINATIONS) {
-            apiUrl = API_POLLINATIONS;
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.POLLINATIONS, request.body.secret_id);
+            const isAnonymous = request.body.pollinations_endpoint === POLLINATIONS_ENDPOINT.ANONYMOUS;
+            apiUrl = isAnonymous ? API_POLLINATIONS_ANON : API_POLLINATIONS;
+            apiKey = isAnonymous ? '' : readSecret(request.user.directories, SECRET_KEYS.POLLINATIONS_KEY, request.body.secret_id);
             headers = {};
             bodyParams = {
-                reasoning_effort: request.body.reasoning_effort,
                 seed: request.body.seed ?? Math.floor(Math.random() * 99999999),
             };
-            if (request.body.json_schema) {
-                bodyParams['response_format'] = {
-                    type: 'json_schema',
-                    json_schema: {
-                        schema: request.body.json_schema.value,
-                    },
-                };
+            if (!isAnonymous) {
+                bodyParams['reasoning_effort'] = request.body.reasoning_effort;
+                if (request.body.json_schema) {
+                    bodyParams['response_format'] = {
+                        type: 'json_schema',
+                        json_schema: {
+                            schema: request.body.json_schema.value,
+                        },
+                    };
+                }
             }
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.MOONSHOT) {
             apiUrl = new URL(request.body.reverse_proxy || API_MOONSHOT).toString();
@@ -2513,7 +2532,8 @@ router.post('/generate', async function (request, response) {
             }
         }
 
-        if (!apiKey && !request.body.reverse_proxy && request.body.chat_completion_source !== CHAT_COMPLETION_SOURCES.CUSTOM) {
+        const isPollinationsAnon = request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.POLLINATIONS && request.body.pollinations_endpoint === POLLINATIONS_ENDPOINT.ANONYMOUS;
+        if (!apiKey && !request.body.reverse_proxy && request.body.chat_completion_source !== CHAT_COMPLETION_SOURCES.CUSTOM && !isPollinationsAnon) {
             console.warn('OpenAI API key is missing.');
             return response.status(400).send({ error: true });
         }

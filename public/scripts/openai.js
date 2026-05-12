@@ -267,6 +267,11 @@ export const ZAI_ENDPOINT = {
     CODING: 'coding',
 };
 
+export const POLLINATIONS_ENDPOINT = {
+    AUTHENTICATED: 'authenticated',
+    ANONYMOUS: 'anonymous',
+};
+
 export const SILICONFLOW_ENDPOINT = {
     GLOBAL: 'global',
     CN: 'cn',
@@ -335,6 +340,7 @@ export const settingsToUpdate = {
     aimlapi_model: ['#model_aimlapi_select', 'aimlapi_model', false, true],
     xai_model: ['#model_xai_select', 'xai_model', false, true],
     pollinations_model: ['#model_pollinations_select', 'pollinations_model', false, true],
+    pollinations_endpoint: ['#pollinations_endpoint', 'pollinations_endpoint', false, true],
     moonshot_model: ['#model_moonshot_select', 'moonshot_model', false, true],
     fireworks_model: ['#model_fireworks_select', 'fireworks_model', false, true],
     cometapi_model: ['#model_cometapi_select', 'cometapi_model', false, true],
@@ -451,6 +457,7 @@ const default_settings = {
     aimlapi_model: 'chatgpt-4o-latest',
     xai_model: 'grok-3-beta',
     pollinations_model: 'openai',
+    pollinations_endpoint: POLLINATIONS_ENDPOINT.ANONYMOUS,
     cometapi_model: 'gpt-4o',
     moonshot_model: 'kimi-latest',
     fireworks_model: 'accounts/fireworks/models/kimi-k2-instruct',
@@ -2540,7 +2547,8 @@ function getReasoningEffort(settings = null, model = null) {
         chat_completion_sources.DEEPSEEK,
     ];
 
-    if (!reasoningEffortSources.includes(settings.chat_completion_source)) {
+    const isPollinationsAnon = settings.chat_completion_source === chat_completion_sources.POLLINATIONS && settings.pollinations_endpoint === POLLINATIONS_ENDPOINT.ANONYMOUS;
+    if (!reasoningEffortSources.includes(settings.chat_completion_source) || isPollinationsAnon) {
         return settings.reasoning_effort;
     }
 
@@ -2931,6 +2939,10 @@ export async function createGenerationParameters(settings, model, type, messages
         generate_data.zai_endpoint = settings.zai_endpoint || ZAI_ENDPOINT.COMMON;
         delete generate_data.presence_penalty;
         delete generate_data.frequency_penalty;
+    }
+
+    if (settings.chat_completion_source === chat_completion_sources.POLLINATIONS) {
+        generate_data.pollinations_endpoint = settings.pollinations_endpoint || POLLINATIONS_ENDPOINT.ANONYMOUS;
     }
 
     if (settings.chat_completion_source === chat_completion_sources.SILICONFLOW) {
@@ -4194,7 +4206,14 @@ function migrateChatCompletionSettings(settings) {
         { oldKey: 'openrouter_sort_models', oldValue: 'pricing.prompt', newKey: 'sort_models', newValue: 'pricing.prompt' },
         { oldKey: 'openrouter_sort_models', oldValue: 'context_length', newKey: 'sort_models', newValue: 'context_length' },
         { oldKey: 'openrouter_group_models', oldValue: true, newKey: 'group_models', newValue: true },
+        { oldKey: 'chat_completion_source', oldValue: 'pollinations_key', newKey: 'chat_completion_source', newValue: chat_completion_sources.POLLINATIONS },
     ];
+
+    // Migrate pollinations_nokey → pollinations (anonymous endpoint)
+    if (settings.chat_completion_source === 'pollinations_nokey') {
+        settings.chat_completion_source = chat_completion_sources.POLLINATIONS;
+        settings.pollinations_endpoint = POLLINATIONS_ENDPOINT.ANONYMOUS;
+    }
 
     for (const migration of migrateMap) {
         if (Object.hasOwn(settings, migration.oldKey)) {
@@ -4426,6 +4445,10 @@ async function getStatusOpen() {
 
     if (oai_settings.chat_completion_source === chat_completion_sources.WORKERS_AI) {
         data.workers_ai_account_id = oai_settings.workers_ai_account_id;
+    }
+
+    if (oai_settings.chat_completion_source === chat_completion_sources.POLLINATIONS) {
+        data.pollinations_endpoint = oai_settings.pollinations_endpoint || POLLINATIONS_ENDPOINT.ANONYMOUS;
     }
 
     const canBypass = (oai_settings.chat_completion_source === chat_completion_sources.OPENAI && oai_settings.bypass_status_check) || oai_settings.chat_completion_source === chat_completion_sources.CUSTOM;
@@ -5934,7 +5957,7 @@ async function onConnectButtonClick(e) {
         [chat_completion_sources.AZURE_OPENAI]: { key: SECRET_KEYS.AZURE_OPENAI, selector: '#api_key_azure_openai', proxy: false },
         [chat_completion_sources.ZAI]: { key: SECRET_KEYS.ZAI, selector: '#api_key_zai', proxy: true },
         [chat_completion_sources.CHUTES]: { key: SECRET_KEYS.CHUTES, selector: '#api_key_chutes', proxy: false },
-        [chat_completion_sources.POLLINATIONS]: { key: SECRET_KEYS.POLLINATIONS, selector: '#api_key_pollinations', proxy: false },
+        [chat_completion_sources.POLLINATIONS]: { key: SECRET_KEYS.POLLINATIONS_KEY, selector: '#api_key_pollinations', proxy: false, keyless: oai_settings.pollinations_endpoint === POLLINATIONS_ENDPOINT.ANONYMOUS },
         [chat_completion_sources.WORKERS_AI]: { key: SECRET_KEYS.WORKERS_AI, selector: '#api_key_workers_ai', proxy: false },
         [chat_completion_sources.MINIMAX]: { key: SECRET_KEYS.MINIMAX, selector: '#api_key_minimax', proxy: false },
     };
@@ -5950,6 +5973,12 @@ async function onConnectButtonClick(e) {
             toastr.error(t`Service Account JSON is required for Vertex AI full version. Please validate and save your Service Account JSON.`);
             return;
         }
+    }
+
+    // Anonymous Pollinations endpoint needs no key
+    if (oai_settings.chat_completion_source === chat_completion_sources.POLLINATIONS &&
+        oai_settings.pollinations_endpoint === POLLINATIONS_ENDPOINT.ANONYMOUS) {
+        apiSourceConfig[chat_completion_sources.POLLINATIONS].keyless = true;
     }
 
     // Other generic configs
@@ -6017,6 +6046,8 @@ function toggleChatCompletionForms() {
     } else if (oai_settings.chat_completion_source == chat_completion_sources.XAI) {
         $('#model_xai_select').trigger('change');
     } else if (oai_settings.chat_completion_source == chat_completion_sources.POLLINATIONS) {
+        const isAnon = oai_settings.pollinations_endpoint === POLLINATIONS_ENDPOINT.ANONYMOUS;
+        $('#pollinations_key_section').toggle(!isAnon);
         $('#model_pollinations_select').trigger('change');
     } else if (oai_settings.chat_completion_source == chat_completion_sources.MOONSHOT) {
         $('#model_moonshot_select').trigger('change');
@@ -7193,6 +7224,12 @@ export function initOpenAI() {
         oai_settings.zai_endpoint = String($(this).val());
         saveSettingsDebounced();
     });
+    $('#pollinations_endpoint').on('input', function () {
+        oai_settings.pollinations_endpoint = String($(this).val());
+        const isAnon = oai_settings.pollinations_endpoint === POLLINATIONS_ENDPOINT.ANONYMOUS;
+        $('#pollinations_key_section').toggle(!isAnon);
+        saveSettingsDebounced();
+    });
     $('#siliconflow_endpoint').on('input', function () {
         oai_settings.siliconflow_endpoint = String($(this).val());
         saveSettingsDebounced();
@@ -7246,4 +7283,25 @@ export function initOpenAI() {
     $('#openai_proxy_password_show').on('click', onProxyPasswordShowClick);
     $('#customize_additional_parameters').on('click', onCustomizeParametersClick);
     $('#openai_proxy_preset').on('change', onProxyPresetChange);
+
+    // Pollinations BYOP OAuth callback
+    const urlHash = window.location.hash;
+    if (urlHash) {
+        const hashParams = new URLSearchParams(urlHash.slice(1));
+        const pollinationsKey = hashParams.get('api_key');
+        if (pollinationsKey) {
+            history.replaceState(null, '', window.location.pathname + window.location.search);
+            $('#chat_completion_source').val(chat_completion_sources.POLLINATIONS).trigger('change');
+            setTimeout(() => {
+                $('#pollinations_endpoint').val(POLLINATIONS_ENDPOINT.AUTHENTICATED).trigger('input');
+                $('#api_key_pollinations').val(pollinationsKey).trigger('input');
+                toastr.success(t`Pollinations API key received! Click Connect to save.`);
+
+            }, 500);
+        }
+    }
+
+    $('#pollinations_byop_authorize').on('click', function () {
+        window.open('https://enter.pollinations.ai/authorize?redirect_uri=http://localhost:8000&client_id=pk_Gu8Ta8q6QhS67hSg', '_blank', 'noopener,noreferrer');
+    });
 }

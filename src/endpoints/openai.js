@@ -98,7 +98,8 @@ router.post('/caption-image', async (request, response) => {
         }
 
         if (request.body.api === 'pollinations') {
-            key = readSecret(request.user.directories, SECRET_KEYS.POLLINATIONS);
+            const isAnonymous = request.body.pollinations_endpoint === 'anonymous';
+            key = isAnonymous ? '' : readSecret(request.user.directories, SECRET_KEYS.POLLINATIONS_KEY);
             bodyParams.seed = Math.floor(Math.random() * Math.pow(2, 32));
         }
 
@@ -107,7 +108,8 @@ router.post('/caption-image', async (request, response) => {
         }
 
         const noKeyTypes = ['custom', 'ooba', 'koboldcpp', 'vllm', 'llamacpp'];
-        if (!key && !request.body.reverse_proxy && !noKeyTypes.includes(request.body.api)) {
+        const isPollinationsAnon = request.body.api === 'pollinations' && request.body.pollinations_endpoint === 'anonymous';
+        if (!key && !request.body.reverse_proxy && !noKeyTypes.includes(request.body.api) && !isPollinationsAnon) {
             console.warn('No key found for API', request.body.api);
             return response.sendStatus(400);
         }
@@ -182,7 +184,8 @@ router.post('/caption-image', async (request, response) => {
         }
 
         if (request.body.api === 'pollinations') {
-            apiUrl = 'https://gen.pollinations.ai/v1/chat/completions';
+            const isAnonymous = request.body.pollinations_endpoint === 'anonymous';
+            apiUrl = isAnonymous ? 'https://text.pollinations.ai/v1/chat/completions' : 'https://gen.pollinations.ai/v1/chat/completions';
         }
 
         if (request.body.api === 'moonshot' && !request.body.reverse_proxy) {

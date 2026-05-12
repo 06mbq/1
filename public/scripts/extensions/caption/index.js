@@ -506,7 +506,7 @@ export async function init() {
                         'nanogpt': SECRET_KEYS.NANOGPT,
                         'chutes': SECRET_KEYS.CHUTES,
                         'electronhub': SECRET_KEYS.ELECTRONHUB,
-                        'pollinations': SECRET_KEYS.POLLINATIONS,
+                        'pollinations_key': SECRET_KEYS.POLLINATIONS_KEY,
                         'workers_ai': SECRET_KEYS.WORKERS_AI,
                     };
 
@@ -530,8 +530,8 @@ export async function init() {
                         return true;
                     }
 
-                    // Custom API doesn't need additional checks
-                    if (api === 'custom') {
+                    // Custom API and anonymous Pollinations don't need additional checks
+                    if (api === 'custom' || (api === 'pollinations' && oai_settings.pollinations_endpoint === 'anonymous')) {
                         return true;
                     }
                 }
